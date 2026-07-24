@@ -5669,7 +5669,43 @@ class TestRunConversation:
         # Should have a user-friendly response (not None)
         assert result["final_response"] is not None
         assert "Thinking Budget Exhausted" in result["final_response"]
-        assert "/thinkon" in result["final_response"]
+        assert "/reasoning low" in result["final_response"]
+        assert "/thinkon" not in result["final_response"]
+
+    @pytest.mark.parametrize(
+        "reasoning_field,reasoning_value",
+        [
+            ("reasoning", "internal reasoning"),
+            ("reasoning_content", "internal reasoning"),
+            ("reasoning_details", [{"type": "reasoning", "text": "internal reasoning"}]),
+        ],
+    )
+    def test_length_reasoning_only_without_inline_tags_stops_after_one_call(
+        self, agent, reasoning_field, reasoning_value
+    ):
+        """Structured reasoning without visible content exhausts the output budget."""
+        self._setup_agent(agent)
+        resp = _mock_response(
+            content="   ",
+            finish_reason="length",
+            **{reasoning_field: reasoning_value},
+        )
+        agent.client.chat.completions.create.return_value = resp
+
+        with (
+            patch.object(agent, "_persist_session"),
+            patch.object(agent, "_save_trajectory"),
+            patch.object(agent, "_cleanup_task_resources"),
+        ):
+            result = agent.run_conversation("hello")
+
+        assert result["api_calls"] == 1
+        assert result["completed"] is False
+        assert "reasoning" in result["error"].lower()
+        assert "output tokens" in result["error"].lower()
+        assert "Thinking Budget Exhausted" in result["final_response"]
+        assert "/reasoning low" in result["final_response"]
+        assert "/thinkon" not in result["final_response"]
 
     def test_length_empty_content_without_think_tags_retries_normally(self, agent):
         """When finish_reason='length' and content is None but no think tags,
